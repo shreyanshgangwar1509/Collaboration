@@ -32,8 +32,9 @@ const server = http.createServer(app);
 // Disable fingerprinting header
 app.disable('x-powered-by');
 
-const allowedOrigins = process.env.FRONTEND_URL
-  ? [process.env.FRONTEND_URL, "http://localhost:5173", "http://localhost:3000"]
+const frontendUrl = process.env.FRONTEND_URL?.trim();
+const allowedOrigins = frontendUrl
+  ? [new URL(frontendUrl).origin, "http://localhost:5173", "http://localhost:3000"]
   : "*";
 
 const io = new SocketServer(server, {

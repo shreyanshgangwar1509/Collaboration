@@ -19,6 +19,8 @@ const Profile = () => {
   const [activities, setActivities] = useState([]);
   const [savedItems, setSavedItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
   const [activeTab, setActiveTab] = useState("activity"); // activity | saved
   const [filter, setFilter] = useState("ALL");
   const navigate = useNavigate();
@@ -27,6 +29,8 @@ const Profile = () => {
     const fetchAll = async () => {
       const token = localStorage.getItem("token");
       if (!token) { navigate("/login"); return; }
+      setLoading(true);
+      setLoadError("");
       try {
         const [profRes, actRes, saveRes] = await Promise.all([
           axios.get(`${import.meta.env.VITE_SERVER}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } }),
@@ -38,14 +42,22 @@ const Profile = () => {
         setSavedItems(saveRes.data.items);
         localStorage.setItem("userinfo", JSON.stringify(profRes.data.user));
       } catch (err) {
-        toast.error("Session expired.");
-        navigate("/login");
+        if (err.response?.status === 401) {
+          localStorage.removeItem("token");
+          localStorage.removeItem("refreshToken");
+          localStorage.removeItem("userinfo");
+          toast.error("Session expired. Please log in again.");
+          navigate("/login", { replace: true });
+        } else {
+          console.error("Failed to load profile:", err);
+          setLoadError("Unable to load your profile. Check your connection and try again.");
+        }
       } finally {
         setLoading(false);
       }
     };
     fetchAll();
-  }, [navigate]);
+  }, [navigate, retryCount]);
 
   const clearHistory = async () => {
     const token = localStorage.getItem("token");
@@ -82,6 +94,15 @@ const Profile = () => {
   if (loading) return (
     <div className="min-h-screen flex items-center justify-center bg-[#07070f]">
        <div className="w-12 h-12 border-2 border-violet-500 border-t-transparent animate-spin rounded-full" />
+    </div>
+  );
+
+  if (loadError) return (
+    <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#07070f] px-6 text-center text-white">
+      <p>{loadError}</p>
+      <button onClick={() => setRetryCount(count => count + 1)} className="btn-primary px-4 py-2">
+        Try again
+      </button>
     </div>
   );
 
