@@ -9,7 +9,7 @@ const Login      = lazy(() => import("./Pages/Auth/Login"));
 const Profile    = lazy(() => import("./Pages/Auth/Profile"));
 const Register   = lazy(() => import("./Pages/Auth/Register"));
 const Chat       = lazy(() => import("./Pages/Chat/Chat"));
-const Chatbot    = lazy(() => import("./Pages/Chatbot/Chatbot"));
+const Chatbot    = lazy(() => import("./Pages/chatbot/Chatbot"));
 const CodingEditor = lazy(() => import("./Pages/Coding/CodingEditor"));
 const CodingHome = lazy(() => import("./Pages/Coding/CodingHome"));
 const DocEditor  = lazy(() => import("./Pages/Docs/DocEditor"));
