@@ -1,12 +1,13 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
+import { FiCopy, FiDownload, FiSave, FiUsers } from "react-icons/fi";
 import ReactQuill from "react-quill";
 import "react-quill/dist/quill.snow.css";
-import { io } from "socket.io-client";
-import toast from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
-import { FiDownload, FiCopy, FiUsers, FiSave } from "react-icons/fi";
+import { io } from "socket.io-client";
 
 import JoinRoomTemplate from "../../components/JoinRoomTemplate";
+import { ACTIONS } from "../../constants/Events";
 
 const ENDPOINT = import.meta.env.VITE_SERVER;
 
@@ -34,7 +35,7 @@ function DocEditor() {
   const [showUsers, setShowUsers] = useState(false);
   const [wordCount, setWordCount] = useState(0);
   const socketRef = useRef(null);
-  const isRemoteChange = useRef(false);
+  const remoteContentRef = useRef(null);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -45,21 +46,24 @@ function DocEditor() {
 
     const socket = io(ENDPOINT, { auth: { token }, reconnection: true });
     socketRef.current = socket;
-    socket.on("auth_error", () => { navigate("/login"); });
+    socket.on(ACTIONS.AUTH_ERROR, () => { navigate("/login"); });
     return () => socket.disconnect();
   }, [navigate]);
 
   const joinRoom = () => {
     if (!roomId.trim() || !username.trim()) { toast.error("Room ID and username required"); return; }
     const socket = socketRef.current;
-    socket.emit("join_doc_room", roomId);
-    socket.on("users in doc room", setConnectedUsers);
-    socket.on("user left", (id) => setConnectedUsers(prev => prev.filter(u => u.socketId !== id)));
-    socket.on("notification", (n) => toast.success(n.message, { icon: "📝" }));
-    socket.on("doc_change", ({ content: newContent }) => {
-      isRemoteChange.current = true;
+    socket.on(ACTIONS.USERS_IN_DOC, setConnectedUsers);
+    socket.on(ACTIONS.USER_LEFT, (id) => setConnectedUsers(prev => prev.filter(u => u.socketId !== id)));
+    socket.on(ACTIONS.NOTIFICATION, (n) => toast.success(n.message, { icon: "📝" }));
+    socket.on(ACTIONS.DOC_CHANGE, ({ roomid, content: newContent }) => {
+      if (roomid !== roomId) return;
+      remoteContentRef.current = newContent;
       setContent(newContent);
+      const text = newContent.replace(/<[^>]+>/g, "").trim();
+      setWordCount(text ? text.split(/\s+/).length : 0);
     });
+    socket.emit(ACTIONS.JOIN_DOC, roomId);
     setPhase("editor");
   };
 
@@ -78,15 +82,15 @@ function DocEditor() {
   };
 
   const handleContentChange = (value) => {
-
-    if (isRemoteChange.current) {
-      isRemoteChange.current = false;
+    if (value === remoteContentRef.current) {
+      remoteContentRef.current = null;
       return;
     }
+    remoteContentRef.current = null;
     setContent(value);
     const text = value.replace(/<[^>]+>/g, "").trim();
     setWordCount(text ? text.split(/\s+/).length : 0);
-    socketRef.current?.emit("doc_change", { roomid: roomId, content: value });
+    socketRef.current?.emit(ACTIONS.DOC_CHANGE, { roomid: roomId, content: value });
   };
 
   const downloadDoc = () => {

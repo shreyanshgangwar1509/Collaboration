@@ -1,17 +1,27 @@
-import React, { useEffect, useRef, useState, useCallback } from "react";
-import * as fabric from "fabric";
-import { io } from "socket.io-client";
-import { v4 as uuid } from "uuid";
-import toast from "react-hot-toast";
-import { useNavigate } from "react-router-dom";
 import axios from "axios";
-import { 
-  FiDownload, FiTrash2, FiUsers, FiType, FiSquare, FiCircle, 
-  FiImage, FiMinus, FiNavigation, FiPlus, FiSave, FiLayers, 
-  FiMaximize, FiSun, FiAperture, FiWind, FiCrop
+import * as fabric from "fabric";
+import { useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
+import {
+    FiAperture,
+    FiCircle,
+    FiCrop,
+    FiImage,
+    FiLayers,
+    FiMaximize,
+    FiMinus, FiNavigation,
+    FiSave,
+    FiSquare,
+    FiSun,
+    FiTrash2,
+    FiType,
+    FiWind
 } from "react-icons/fi";
+import { useNavigate } from "react-router-dom";
+import { io } from "socket.io-client";
 
 import JoinRoomTemplate from "../../components/JoinRoomTemplate";
+import { ACTIONS } from "../../constants/Events";
 
 const ENDPOINT = import.meta.env.VITE_SERVER;
 
@@ -29,6 +39,7 @@ function PhotoEditor() {
   const canvasRef = useRef(null); 
   const fabricCanvas = useRef(null); 
   const socketRef = useRef(null);
+  const isRemoteChange = useRef(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -46,13 +57,17 @@ function PhotoEditor() {
 
   const joinRoom = () => {
     if (!roomId.trim() || !username.trim()) { toast.error("Room ID and username required"); return; }
-    socketRef.current.emit("join_photo_room", roomId);
-    socketRef.current.on("users in photo room", setConnectedUsers);
+    socketRef.current.emit(ACTIONS.JOIN_PHOTO, roomId);
+    socketRef.current.on(ACTIONS.USERS_IN_PHOTO, setConnectedUsers);
     
-    socketRef.current.on("photo_canvas_state", ({ state }) => {
+    socketRef.current.on(ACTIONS.PHOTO_CANVAS_STATE, ({ state }) => {
         if (!fabricCanvas.current) return;
+        isRemoteChange.current = true;
         fabricCanvas.current.loadFromJSON(state).then(() => {
-            fabricCanvas.current.renderAll();
+          fabricCanvas.current.renderAll();
+          isRemoteChange.current = false;
+        }).catch(() => {
+          isRemoteChange.current = false;
         });
     });
     setPhase("editor");
@@ -70,6 +85,7 @@ function PhotoEditor() {
     fabricCanvas.current = canvas;
 
     const syncState = () => {
+      if (isRemoteChange.current) return;
         socketRef.current?.emit("photo_canvas_state", {
             roomid: roomId,
             state: JSON.stringify(canvas.toJSON()),
@@ -78,6 +94,7 @@ function PhotoEditor() {
 
     canvas.on("object:modified", syncState);
     canvas.on("object:added", (e) => { if (!e.target.isRemote) syncState(); });
+    canvas.on("object:removed", syncState);
     canvas.on("selection:created", (e) => setSelectedObject(e.selected[0]));
     canvas.on("selection:updated", (e) => setSelectedObject(e.selected[0]));
     canvas.on("selection:cleared", () => setSelectedObject(null));

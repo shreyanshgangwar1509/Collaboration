@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { io } from "socket.io-client";
+import { ACTIONS } from "../constants/Events";
 
 const ENDPOINT = import.meta.env.VITE_SERVER;
 
@@ -25,16 +26,16 @@ const useSocket = (connect = true) => {
       reconnectionDelayMax: 5000,
     });
 
-    socket.on("connect", () => {
+    socket.on(ACTIONS.CONNECT, () => {
       console.log("Socket connected:", socket.id);
     });
 
-    socket.on("auth_error", ({ message }) => {
+    socket.on(ACTIONS.AUTH_ERROR, ({ message }) => {
       console.error("Socket auth error:", message);
       socket.disconnect();
     });
 
-    socket.on("connect_error", (err) => {
+    socket.on(ACTIONS.CONNECT_ERROR, (err) => {
       console.warn("Socket connect error:", err.message);
     });
 

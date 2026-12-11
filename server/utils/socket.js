@@ -36,13 +36,13 @@ const getAllConnectedClients = (roomId) => {
 };
 
 const socketIo = (ioInstance) => {
-  ioInstance.on("connection", async (socket) => {
+  ioInstance.on(ACTIONS.CONNECTION, async (socket) => {
     let currentUser = null;
 
     try {
       const token = socket.handshake.auth?.token;
       if (!token) {
-        socket.emit("auth_error", { message: "No token provided" });
+        socket.emit(ACTIONS.AUTH_ERROR, { message: "No token provided" });
         socket.disconnect(true);
         return;
       }
@@ -52,14 +52,14 @@ const socketIo = (ioInstance) => {
       try {
         decodedData = jwt.verify(token, secret);
       } catch (jwtErr) {
-        socket.emit("auth_error", { message: "Invalid or expired token" });
+        socket.emit(ACTIONS.AUTH_ERROR, { message: "Invalid or expired token" });
         socket.disconnect(true);
         return;
       }
 
       currentUser = await User.findById(decodedData.userId);
       if (!currentUser) {
-        socket.emit("auth_error", { message: "User not found" });
+        socket.emit(ACTIONS.AUTH_ERROR, { message: "User not found" });
         socket.disconnect(true);
         return;
       }
@@ -86,7 +86,7 @@ const socketIo = (ioInstance) => {
       // ─────────────────────────────────────────
       // CHAT ROOM EVENTS
       // ─────────────────────────────────────────
-      socket.on(ACTIONS.JOIN_ROOM || "join room", safeHandler((groupId) => {
+      socket.on(ACTIONS.JOIN_ROOM, safeHandler((groupId) => {
         if (!groupId) return;
         socket.join(groupId);
         userSocketMap[socket.id] = { user, name: user.name, room: groupId };
@@ -101,7 +101,7 @@ const socketIo = (ioInstance) => {
         logActivity(user._id, 'CHAT', 'Joined Group Chat', groupId);
       }));
 
-      socket.on(ACTIONS.LEAVE_ROOM || "leave room", safeHandler((groupId) => {
+      socket.on(ACTIONS.LEAVE_ROOM, safeHandler((groupId) => {
         if (!groupId) return;
         socket.leave(groupId);
         if (userSocketMap[socket.id]) {
@@ -110,19 +110,19 @@ const socketIo = (ioInstance) => {
         }
       }));
 
-      socket.on(ACTIONS.NEW_MESSAGE || "new message", safeHandler((message) => {
+      socket.on(ACTIONS.NEW_MESSAGE, safeHandler((message) => {
         if (message?.groupId) {
           ioInstance.in(message.groupId).emit(ACTIONS.MESSAGE_RECEIVED, message);
         }
       }));
 
-      socket.on(ACTIONS.TYPING || "typing", safeHandler(({ groupId, username }) => {
+      socket.on(ACTIONS.TYPING, safeHandler(({ groupId, username }) => {
         if (groupId) {
           socket.to(groupId).emit(ACTIONS.USER_TYPING, { username: username || user.name });
         }
       }));
 
-      socket.on(ACTIONS.STOP_TYPING || "stop typing", safeHandler(({ groupId }) => {
+      socket.on(ACTIONS.STOP_TYPING, safeHandler(({ groupId }) => {
         if (groupId) {
           const userInfo = userSocketMap[socket.id];
           socket.to(groupId).emit(ACTIONS.USER_STOP_TYPING, { username: userInfo?.name || user.name });
@@ -152,7 +152,7 @@ const socketIo = (ioInstance) => {
         socket.join(roomid);
         userSocketMap[socket.id] = { user, name: user.name, room: roomid };
         const usersInRoom = getAllConnectedClients(roomid);
-        ioInstance.in(roomid).emit(ACTIONS.USERS_IN_EDITOR || "users in editor room", usersInRoom);
+        ioInstance.in(roomid).emit(ACTIONS.USERS_IN_EDITOR, usersInRoom);
         ioInstance.in(roomid).emit(ACTIONS.NOTIFICATION, {
           type: "USER_JOINED",
           message: `${user.name} has joined the editor`,
@@ -179,12 +179,12 @@ const socketIo = (ioInstance) => {
       // ─────────────────────────────────────────
       // WHITEBOARD EVENTS
       // ─────────────────────────────────────────
-      socket.on("join_whiteboard_room", safeHandler((roomid) => {
+      socket.on(ACTIONS.JOIN_WHITEBOARD, safeHandler((roomid) => {
         if (!roomid) return;
         socket.join(roomid);
         userSocketMap[socket.id] = { user, name: user.name, room: roomid };
         const usersInRoom = getAllConnectedClients(roomid);
-        ioInstance.in(roomid).emit("users in whiteboard room", usersInRoom);
+        ioInstance.in(roomid).emit(ACTIONS.USERS_IN_WHITEBOARD, usersInRoom);
         ioInstance.in(roomid).emit(ACTIONS.NOTIFICATION, {
           type: "USER_JOINED",
           message: `${user.name} joined Whiteboard`,
@@ -193,20 +193,20 @@ const socketIo = (ioInstance) => {
         logActivity(user._id, 'WHITEBOARD', 'Joined Whiteboard Session', roomid);
       }));
 
-      socket.on("canvas-data", safeHandler((data) => {
+      socket.on(ACTIONS.CANVAS_DATA, safeHandler((data) => {
         const userData = userSocketMap[socket.id];
         if (userData?.room) {
-          socket.to(userData.room).emit("canvas-data", data);
+          socket.to(userData.room).emit(ACTIONS.CANVAS_DATA, data);
         }
       }));
 
-      socket.on("whiteboard-clear", safeHandler((roomid) => {
+      socket.on(ACTIONS.WHITEBOARD_CLEAR, safeHandler((roomid) => {
         if (roomid) {
-          socket.to(roomid).emit("whiteboard-clear");
+          socket.to(roomid).emit(ACTIONS.WHITEBOARD_CLEAR);
         }
       }));
 
-      socket.on("leave_whiteboard_room", safeHandler((roomid) => {
+      socket.on(ACTIONS.LEAVE_WHITEBOARD, safeHandler((roomid) => {
         if (!roomid) return;
         socket.leave(roomid);
         if (userSocketMap[socket.id]) {
@@ -218,12 +218,12 @@ const socketIo = (ioInstance) => {
       // ─────────────────────────────────────────
       // DOCS EVENTS
       // ─────────────────────────────────────────
-      socket.on("join_docs_room", safeHandler((roomid) => {
+      socket.on(ACTIONS.JOIN_DOC, safeHandler((roomid) => {
         if (!roomid) return;
         socket.join(roomid);
         userSocketMap[socket.id] = { user, name: user.name, room: roomid };
         const usersInRoom = getAllConnectedClients(roomid);
-        ioInstance.in(roomid).emit("users in docs room", usersInRoom);
+        ioInstance.in(roomid).emit(ACTIONS.USERS_IN_DOC, usersInRoom);
         ioInstance.in(roomid).emit(ACTIONS.NOTIFICATION, {
           type: "USER_JOINED",
           message: `${user.name} has joined Docs`,
@@ -232,13 +232,13 @@ const socketIo = (ioInstance) => {
         logActivity(user._id, 'DOCS', 'Joined Docs Studio', roomid);
       }));
 
-      socket.on("docs_content_change", safeHandler(({ roomid, delta }) => {
+      socket.on(ACTIONS.DOC_CHANGE, safeHandler(({ roomid, content }) => {
         if (roomid) {
-          socket.to(roomid).emit("docs_content_change", { delta });
+          socket.to(roomid).emit(ACTIONS.DOC_CHANGE, { roomid, content });
         }
       }));
 
-      socket.on("leave_docs_room", safeHandler((roomid) => {
+      socket.on(ACTIONS.LEAVE_DOC, safeHandler((roomid) => {
         if (!roomid) return;
         socket.leave(roomid);
         if (userSocketMap[socket.id]) {
@@ -250,12 +250,12 @@ const socketIo = (ioInstance) => {
       // ─────────────────────────────────────────
       // PPT EVENTS
       // ─────────────────────────────────────────
-      socket.on("join_ppt_room", safeHandler((roomid) => {
+      socket.on(ACTIONS.JOIN_PPT, safeHandler((roomid) => {
         if (!roomid) return;
         socket.join(roomid);
         userSocketMap[socket.id] = { user, name: user.name, room: roomid };
         const usersInRoom = getAllConnectedClients(roomid);
-        ioInstance.in(roomid).emit("users in ppt room", usersInRoom);
+        ioInstance.in(roomid).emit(ACTIONS.USERS_IN_PPT, usersInRoom);
         ioInstance.in(roomid).emit(ACTIONS.NOTIFICATION, {
           type: "USER_JOINED",
           message: `${user.name} joined PPT Studio`,
@@ -264,13 +264,23 @@ const socketIo = (ioInstance) => {
         logActivity(user._id, 'PPT', 'Joined PPT Studio', roomid);
       }));
 
-      socket.on("ppt_state_change", safeHandler(({ roomid, slides, currentSlide }) => {
-        if (roomid) {
-          socket.to(roomid).emit("ppt_state_change", { slides, currentSlide });
-        }
+      socket.on(ACTIONS.PPT_SLIDE_ADD, safeHandler(({ roomid, slide }) => {
+        if (roomid) socket.to(roomid).emit(ACTIONS.PPT_SLIDE_ADD, { slide });
       }));
 
-      socket.on("leave_ppt_room", safeHandler((roomid) => {
+      socket.on(ACTIONS.PPT_SLIDE_UPDATE, safeHandler(({ roomid, slide }) => {
+        if (roomid) socket.to(roomid).emit(ACTIONS.PPT_SLIDE_UPDATE, { slide });
+      }));
+
+      socket.on(ACTIONS.PPT_SLIDE_DELETE, safeHandler(({ roomid, slideId }) => {
+        if (roomid) socket.to(roomid).emit(ACTIONS.PPT_SLIDE_DELETE, { slideId });
+      }));
+
+      socket.on(ACTIONS.PPT_CURRENT_SLIDE, safeHandler(({ roomid, slideIndex }) => {
+        if (roomid) socket.to(roomid).emit(ACTIONS.PPT_CURRENT_SLIDE, { slideIndex });
+      }));
+
+      socket.on(ACTIONS.LEAVE_PPT, safeHandler((roomid) => {
         if (!roomid) return;
         socket.leave(roomid);
         if (userSocketMap[socket.id]) {
@@ -282,12 +292,12 @@ const socketIo = (ioInstance) => {
       // ─────────────────────────────────────────
       // PHOTO STUDIO EVENTS
       // ─────────────────────────────────────────
-      socket.on("join_photo_room", safeHandler((roomid) => {
+      socket.on(ACTIONS.JOIN_PHOTO, safeHandler((roomid) => {
         if (!roomid) return;
         socket.join(roomid);
         userSocketMap[socket.id] = { user, name: user.name, room: roomid };
         const usersInRoom = getAllConnectedClients(roomid);
-        ioInstance.in(roomid).emit("users in photo room", usersInRoom);
+        ioInstance.in(roomid).emit(ACTIONS.USERS_IN_PHOTO, usersInRoom);
         ioInstance.in(roomid).emit(ACTIONS.NOTIFICATION, {
           type: "USER_JOINED",
           message: `${user.name} joined Photo Studio`,
@@ -324,7 +334,7 @@ const socketIo = (ioInstance) => {
       // ─────────────────────────────────────────
       // DISCONNECT
       // ─────────────────────────────────────────
-      socket.on("disconnect", () => {
+      socket.on(ACTIONS.DISCONNECT, () => {
         try {
           const userData = userSocketMap[socket.id];
           if (userData?.room) {
@@ -343,7 +353,7 @@ const socketIo = (ioInstance) => {
 
     } catch (error) {
       console.error("Socket auth error:", error.message);
-      socket.emit("auth_error", { message: "Authentication failed" });
+      socket.emit(ACTIONS.AUTH_ERROR, { message: "Authentication failed" });
       socket.disconnect(true);
     }
   });

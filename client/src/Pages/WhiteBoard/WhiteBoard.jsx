@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { FiDownload, FiTrash2, FiRotateCcw, FiUsers, FiEdit2, FiSquare, FiCircle, FiMinus, FiMove } from "react-icons/fi";
+import { ACTIONS } from "../../constants/Events";
 
 const TOOLS = [
   { id: "pen",    label: "Pen",    icon: <FiEdit2 size={18} />,     cursor: "crosshair" },
@@ -31,29 +32,29 @@ function WhiteBoard({ socketRef, roomid, username }) {
   useEffect(() => {
     const socket = socketRef.current;
     if (!socket) return;
-    socket.emit("join_whiteboard_room", roomid);
-    socket.on("canvas-data", (data) => {
+    socket.emit(ACTIONS.JOIN_WHITEBOARD, roomid);
+    socket.on(ACTIONS.CANVAS_DATA, (data) => {
       if (!canvasRef.current) return;
       const image = new Image();
       const ctx = canvasRef.current.getContext("2d");
       image.onload = () => ctx.drawImage(image, 0, 0);
       image.src = data;
     });
-    socket.on("whiteboard-clear", () => {
+    socket.on(ACTIONS.WHITEBOARD_CLEAR, () => {
       if (canvasRef.current && ctxRef.current) {
         ctxRef.current.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
       }
     });
-    socket.on("users in whiteboard room", setConnectedUsers);
-    socket.on("user left", (userId) => setConnectedUsers(prev => prev.filter(u => u?.socketId !== userId)));
-    socket.on("notification", (n) => toast.success(n.message, { icon: "🎨" }));
+    socket.on(ACTIONS.USERS_IN_WHITEBOARD, setConnectedUsers);
+    socket.on(ACTIONS.USER_LEFT, (userId) => setConnectedUsers(prev => prev.filter(u => u?.socketId !== userId)));
+    socket.on(ACTIONS.NOTIFICATION, (n) => toast.success(n.message, { icon: "🎨" }));
     return () => {
-      socket.emit("leave_whiteboard_room", roomid);
-      socket.off("canvas-data");
-      socket.off("whiteboard-clear");
-      socket.off("users in whiteboard room");
-      socket.off("user left");
-      socket.off("notification");
+      socket.emit(ACTIONS.LEAVE_WHITEBOARD, roomid);
+      socket.off(ACTIONS.CANVAS_DATA);
+      socket.off(ACTIONS.WHITEBOARD_CLEAR);
+      socket.off(ACTIONS.USERS_IN_WHITEBOARD);
+      socket.off(ACTIONS.USER_LEFT);
+      socket.off(ACTIONS.NOTIFICATION);
     };
   }, [socketRef, roomid]);
 
@@ -119,13 +120,13 @@ function WhiteBoard({ socketRef, roomid, username }) {
     ctxRef.current.closePath();
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     timeoutRef.current = setTimeout(() => {
-      socketRef.current?.emit("canvas-data", { roomid, data: canvasRef.current.toDataURL("image/png") });
+      socketRef.current?.emit(ACTIONS.CANVAS_DATA, { roomid, data: canvasRef.current.toDataURL("image/png") });
     }, 400);
   };
 
   const clearCanvas = () => {
     ctxRef.current.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
-    socketRef.current?.emit("whiteboard-clear", roomid);
+    socketRef.current?.emit(ACTIONS.WHITEBOARD_CLEAR, roomid);
     toast.success("Canvas cleared");
   };
 
@@ -139,7 +140,7 @@ function WhiteBoard({ socketRef, roomid, username }) {
     img.onload = () => {
       ctxRef.current.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
       ctxRef.current.drawImage(img, 0, 0);
-      socketRef.current?.emit("canvas-data", { roomid, data: canvasRef.current.toDataURL("image/png") });
+      socketRef.current?.emit(ACTIONS.CANVAS_DATA, { roomid, data: canvasRef.current.toDataURL("image/png") });
     };
   };
 

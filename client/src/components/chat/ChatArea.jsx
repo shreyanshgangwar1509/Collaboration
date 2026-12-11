@@ -1,6 +1,7 @@
 import axios from "axios";
 import { useEffect, useRef, useState } from "react";
 import { FiSend, FiUsers, FiMessageCircle, FiInfo, FiX } from "react-icons/fi";
+import { ACTIONS } from "../../constants/Events";
 import UsersList from "./UsersList";
 
 const getInitials = (name = "") =>
@@ -42,37 +43,37 @@ const ChatArea = ({ selectedGroup, socket, setSelectedGroup }) => {
     if (!selectedGroup || !socket) return;
     setMessages([]); // FIXED: don't set sampleMessages here
     fetchMessages();
-    socket.emit("join room", selectedGroup._id);
+    socket.emit(ACTIONS.JOIN_ROOM, selectedGroup._id);
 
-    socket.on("message received", (msg) => {
+    socket.on(ACTIONS.MESSAGE_RECEIVED, (msg) => {
       setMessages(prev => prev.some(m => m._id === msg._id) ? prev : [...prev, msg]);
     });
-    socket.on("users in room", setConnectedUsers);
-    socket.on("user left", (userId) => {
+    socket.on(ACTIONS.USERS_IN_ROOM, setConnectedUsers);
+    socket.on(ACTIONS.USER_LEFT, (userId) => {
       setConnectedUsers(prev => prev.filter(u => u?.socketId !== userId));
     });
-    socket.on("notification", (n) => {
+    socket.on(ACTIONS.NOTIFICATION, (n) => {
       if (n.type === "USER_JOINED") {
         // show subtle toast
         const event = new CustomEvent("collab-notification", { detail: n });
         window.dispatchEvent(event);
       }
     });
-    socket.on("user typing", ({ username }) => {
+    socket.on(ACTIONS.USER_TYPING, ({ username }) => {
       setTypingUsers(prev => new Set(prev).add(username));
     });
-    socket.on("user stop typing", ({ username }) => {
+    socket.on(ACTIONS.USER_STOP_TYPING, ({ username }) => {
       setTypingUsers(prev => { const s = new Set(prev); s.delete(username); return s; });
     });
 
     return () => {
-      socket.emit("leave room", selectedGroup._id);
-      socket.off("message received");
-      socket.off("users in room");
-      socket.off("user left");
-      socket.off("notification");
-      socket.off("user typing");
-      socket.off("user stop typing");
+      socket.emit(ACTIONS.LEAVE_ROOM, selectedGroup._id);
+      socket.off(ACTIONS.MESSAGE_RECEIVED);
+      socket.off(ACTIONS.USERS_IN_ROOM);
+      socket.off(ACTIONS.USER_LEFT);
+      socket.off(ACTIONS.NOTIFICATION);
+      socket.off(ACTIONS.USER_TYPING);
+      socket.off(ACTIONS.USER_STOP_TYPING);
     };
   }, [selectedGroup, socket]);
 
@@ -89,7 +90,7 @@ const ChatArea = ({ selectedGroup, socket, setSelectedGroup }) => {
         { content: newMessage, groupId: selectedGroup?._id },
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      socket.emit("new message", { ...data, groupId: selectedGroup?._id });
+      socket.emit(ACTIONS.NEW_MESSAGE, { ...data, groupId: selectedGroup?._id });
       setMessages(prev => [...prev, data]);
       setNewMessage("");
     } catch (err) {
@@ -101,11 +102,11 @@ const ChatArea = ({ selectedGroup, socket, setSelectedGroup }) => {
     setNewMessage(e.target.value);
     if (!isTyping && selectedGroup) {
       setIsTyping(true);
-      socket.emit("typing", { groupId: selectedGroup._id, username: currentUser.name });
+      socket.emit(ACTIONS.TYPING, { groupId: selectedGroup._id, username: currentUser.name });
     }
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     typingTimeoutRef.current = setTimeout(() => {
-      if (selectedGroup) socket.emit("stop typing", { groupId: selectedGroup._id });
+      if (selectedGroup) socket.emit(ACTIONS.STOP_TYPING, { groupId: selectedGroup._id });
       setIsTyping(false);
     }, 2000);
   };

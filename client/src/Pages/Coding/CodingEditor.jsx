@@ -1,8 +1,9 @@
 import axios from "axios";
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { FiCopy, FiUsers, FiPlay, FiX, FiSave } from "react-icons/fi";
+import { FiCopy, FiPlay, FiSave, FiUsers, FiX } from "react-icons/fi";
 
+import { ACTIONS } from "../../constants/Events";
 import Editor from "./component/Editor";
 
 const CODE_SNIPPETS = {
@@ -29,21 +30,21 @@ function CodingEditor({ username, socketRef, roomid, seteditor }) {
     if (!socketRef?.current || !roomid) return;
     const socket = socketRef.current;
 
-    socket.emit("join editor", roomid);
+    socket.emit(ACTIONS.JOIN_EDITOR, roomid);
 
-    socket.on("users in editor room", setConnectedUsers);
-    socket.on("user left", (userId) => {
+    socket.on(ACTIONS.USERS_IN_EDITOR, setConnectedUsers);
+    socket.on(ACTIONS.USER_LEFT, (userId) => {
       setConnectedUsers(prev => prev.filter(u => u?.socketId !== userId));
     });
-    socket.on("notification", (n) => {
+    socket.on(ACTIONS.NOTIFICATION, (n) => {
       toast.success(n.message, { icon: "👋" });
     });
 
     return () => {
-      socket.emit("leave_editor", roomid);
-      socket.off("users in editor room");
-      socket.off("user left");
-      socket.off("notification");
+      socket.emit(ACTIONS.LEAVE_EDITOR, roomid);
+      socket.off(ACTIONS.USERS_IN_EDITOR);
+      socket.off(ACTIONS.USER_LEFT);
+      socket.off(ACTIONS.NOTIFICATION);
     };
   }, [socketRef, roomid]);
 

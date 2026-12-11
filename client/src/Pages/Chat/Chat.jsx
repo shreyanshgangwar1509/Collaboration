@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import io from "socket.io-client";
 import ChatArea from "../../components/chat/ChatArea";
 import Sidebar from "../../components/chat/Sidebar";
+import { ACTIONS } from "../../constants/Events";
 
 const ENDPOINT = import.meta.env.VITE_SERVER;
 
@@ -21,7 +22,7 @@ const Chat = () => {
       reconnectionAttempts: 5,
     });
 
-    newSocket.on("auth_error", () => {
+    newSocket.on(ACTIONS.AUTH_ERROR, () => {
       localStorage.removeItem("token");
       navigate("/login");
     });

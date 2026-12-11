@@ -1,10 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
-import { io } from "socket.io-client";
+import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
+import { FiChevronLeft, FiChevronRight, FiCopy, FiPlus, FiUsers } from "react-icons/fi";
 import { useNavigate } from "react-router-dom";
-import { FiPlus, FiTrash2, FiUsers, FiCopy, FiChevronLeft, FiChevronRight } from "react-icons/fi";
+import { io } from "socket.io-client";
 import { v4 as uuid } from "uuid";
 import JoinRoomTemplate from "../../components/JoinRoomTemplate";
+import { ACTIONS } from "../../constants/Events";
 
 const ENDPOINT = import.meta.env.VITE_SERVER;
 
@@ -45,27 +46,27 @@ function PPTEditor() {
   const joinRoom = () => {
     if (!roomId.trim() || !username.trim()) { toast.error("Room ID and username required"); return; }
     const socket = socketRef.current;
-    socket.emit("join_ppt_room", roomId);
-    socket.on("users in ppt room", setConnectedUsers);
-    socket.on("user left", (id) => setConnectedUsers(prev => prev.filter(u => u.socketId !== id)));
-    socket.on("notification", (n) => toast.success(n.message));
-    socket.on("ppt_slide_add", ({ slide }) => setSlides(prev => [...prev, slide]));
-    socket.on("ppt_slide_update", ({ slide }) => setSlides(prev => prev.map(s => s.id === slide.id ? slide : s)));
-    socket.on("ppt_slide_delete", ({ slideId }) => setSlides(prev => prev.filter(s => s.id !== slideId)));
-    socket.on("ppt_current_slide", ({ slideIndex }) => setCurrentIndex(slideIndex));
+    socket.emit(ACTIONS.JOIN_PPT, roomId);
+    socket.on(ACTIONS.USERS_IN_PPT, setConnectedUsers);
+    socket.on(ACTIONS.USER_LEFT, (id) => setConnectedUsers(prev => prev.filter(u => u.socketId !== id)));
+    socket.on(ACTIONS.NOTIFICATION, (n) => toast.success(n.message));
+    socket.on(ACTIONS.PPT_SLIDE_ADD, ({ slide }) => setSlides(prev => [...prev, slide]));
+    socket.on(ACTIONS.PPT_SLIDE_UPDATE, ({ slide }) => setSlides(prev => prev.map(s => s.id === slide.id ? slide : s)));
+    socket.on(ACTIONS.PPT_SLIDE_DELETE, ({ slideId }) => setSlides(prev => prev.filter(s => s.id !== slideId)));
+    socket.on(ACTIONS.PPT_CURRENT_SLIDE, ({ slideIndex }) => setCurrentIndex(slideIndex));
     setPhase("editor");
   };
 
   const updateSlide = (field, value) => {
     const updated = { ...slides[currentIndex], [field]: value };
     setSlides(prev => prev.map((s, i) => i === currentIndex ? updated : s));
-    socketRef.current?.emit("ppt_slide_update", { roomid: roomId, slide: updated });
+    socketRef.current?.emit(ACTIONS.PPT_SLIDE_UPDATE, { roomid: roomId, slide: updated });
   };
 
   const navigate_slide = (dir) => {
     const next = Math.max(0, Math.min(currentIndex + dir, slides.length - 1));
     setCurrentIndex(next);
-    socketRef.current?.emit("ppt_current_slide", { roomid: roomId, slideIndex: next });
+    socketRef.current?.emit(ACTIONS.PPT_CURRENT_SLIDE, { roomid: roomId, slideIndex: next });
   };
 
   if (phase === "join") {
