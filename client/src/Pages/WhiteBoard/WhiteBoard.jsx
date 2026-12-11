@@ -14,9 +14,19 @@ const TOOLS = [
 const getInitials = (name = "") =>
   name.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2);
 
+const drawCanvasSnapshot = (canvas, imageData) => {
+  const image = new Image();
+  image.onload = () => {
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  };
+  image.src = imageData;
+};
+
 function WhiteBoard({ socketRef, roomid, username }) {
   const canvasRef = useRef(null);
-  const timeoutRef = useRef(null);
+  const pendingCanvasDataRef = useRef(null);
   const ctxRef = useRef(null);
   const [color, setColor] = useState("#a78bfa");
   const [lineWidth, setLineWidth] = useState(4);
@@ -32,14 +42,13 @@ function WhiteBoard({ socketRef, roomid, username }) {
   useEffect(() => {
     const socket = socketRef.current;
     if (!socket) return;
-    socket.emit(ACTIONS.JOIN_WHITEBOARD, { roomId: roomid, name: username });
     socket.on(ACTIONS.CANVAS_DATA, ({ data: imageData }) => {
-      if (!canvasRef.current || !imageData) return;
-      const canvas = canvasRef.current;
-      const image = new Image();
-      const ctx = canvas.getContext("2d");
-      image.onload = () => ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      image.src = imageData;
+      if (!imageData) return;
+      if (!canvasRef.current) {
+        pendingCanvasDataRef.current = imageData;
+        return;
+      }
+      drawCanvasSnapshot(canvasRef.current, imageData);
     });
     socket.on(ACTIONS.WHITEBOARD_CLEAR, () => {
       if (canvasRef.current && ctxRef.current) {
@@ -49,6 +58,7 @@ function WhiteBoard({ socketRef, roomid, username }) {
     socket.on(ACTIONS.USERS_IN_WHITEBOARD, setConnectedUsers);
     socket.on(ACTIONS.USER_LEFT, (userId) => setConnectedUsers(prev => prev.filter(u => u?.socketId !== userId)));
     socket.on(ACTIONS.NOTIFICATION, (n) => toast.success(n.message, { icon: "🎨" }));
+    socket.emit(ACTIONS.JOIN_WHITEBOARD, { roomId: roomid, name: username });
     return () => {
       socket.emit(ACTIONS.LEAVE_WHITEBOARD, roomid);
       socket.off(ACTIONS.CANVAS_DATA);
@@ -67,6 +77,10 @@ function WhiteBoard({ socketRef, roomid, username }) {
     ctxRef.current = canvas.getContext("2d");
     ctxRef.current.lineCap = "round";
     ctxRef.current.lineJoin = "round";
+    if (pendingCanvasDataRef.current) {
+      drawCanvasSnapshot(canvas, pendingCanvasDataRef.current);
+      pendingCanvasDataRef.current = null;
+    }
   }, []);
 
   const getPos = (e) => {
@@ -119,10 +133,7 @@ function WhiteBoard({ socketRef, roomid, username }) {
     if (!isDrawing.current) return;
     isDrawing.current = false;
     ctxRef.current.closePath();
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    timeoutRef.current = setTimeout(() => {
-      socketRef.current?.emit(ACTIONS.CANVAS_DATA, { roomid, data: canvasRef.current.toDataURL("image/png") });
-    }, 400);
+    socketRef.current?.emit(ACTIONS.CANVAS_DATA, { roomid, data: canvasRef.current.toDataURL("image/png") });
   };
 
   const clearCanvas = () => {

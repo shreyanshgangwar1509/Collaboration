@@ -10,6 +10,7 @@ dotenv.config();
 
 const userSocketMap = {};
 const globalOnlineUsers = new Map(); // Store userId -> { userId, name, socketId }
+const whiteboardStates = new Map();
 const roomTypeLabels = {
   code: "CodeLab",
   docs: "Docs",
@@ -235,18 +236,26 @@ const socketIo = (ioInstance) => {
           message: `${displayName} joined Whiteboard`,
           user,
         });
+        const currentCanvas = whiteboardStates.get(roomName);
+        if (currentCanvas) socket.emit(ACTIONS.CANVAS_DATA, { roomId: typedRoomId, data: currentCanvas });
         logActivity(user._id, 'WHITEBOARD', 'Joined Whiteboard Session', typedRoomId);
       }));
 
       socket.on(ACTIONS.CANVAS_DATA, safeHandler((data) => {
         const roomName = userSocketMap[socket.id]?.room;
-        if (roomName?.startsWith("whiteboard:") && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.CANVAS_DATA, data);
+        if (!roomName?.startsWith("whiteboard:") || !socket.rooms.has(roomName)) return;
+        if (typeof data?.data !== "string" || !data.data.startsWith("data:image/")) return;
+        whiteboardStates.set(roomName, data.data);
+        socket.to(roomName).emit(ACTIONS.CANVAS_DATA, data);
       }));
 
       socket.on(ACTIONS.WHITEBOARD_CLEAR, safeHandler((roomid) => {
         const typedRoomId = getTypedRoomId(socket, roomid, "whiteboard");
         const roomName = typedRoomId && getSocketRoomName("whiteboard", typedRoomId);
-        if (roomName && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.WHITEBOARD_CLEAR);
+        if (roomName && socket.rooms.has(roomName)) {
+          whiteboardStates.delete(roomName);
+          socket.to(roomName).emit(ACTIONS.WHITEBOARD_CLEAR);
+        }
       }));
 
       socket.on(ACTIONS.LEAVE_WHITEBOARD, safeHandler((roomid) => {
