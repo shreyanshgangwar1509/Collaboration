@@ -1,5 +1,6 @@
 import axios from "axios";
 import { useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import { FiSend, FiUsers, FiMessageCircle, FiInfo, FiX } from "react-icons/fi";
 import { ACTIONS } from "../../constants/Events";
 import UsersList from "./UsersList";
@@ -81,21 +82,29 @@ const ChatArea = ({ selectedGroup, socket, setSelectedGroup }) => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, typingUsers]);
 
-  const sendMessage = async () => {
-    if (!newMessage.trim()) return;
-    const token = localStorage.getItem("token");
-    try {
-      const { data } = await axios.post(
-        `${import.meta.env.VITE_SERVER}/api/messages`,
-        { content: newMessage, groupId: selectedGroup?._id },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      socket.emit(ACTIONS.NEW_MESSAGE, { ...data, groupId: selectedGroup?._id });
-      setMessages(prev => [...prev, data]);
-      setNewMessage("");
-    } catch (err) {
-      console.error("Send error:", err);
-    }
+  const sendMessage = () => {
+    const content = newMessage.trim();
+    if (!content || !selectedGroup || !socket?.connected) return;
+    const optimisticId = `${socket.id}-${Date.now()}`;
+    const optimisticMessage = {
+      _id: optimisticId,
+      content,
+      sender: { _id: currentUser._id, name: currentUser.name },
+      createdAt: new Date().toISOString(),
+    };
+
+    setMessages(prev => [...prev, optimisticMessage]);
+    setNewMessage("");
+
+    socket.emit(ACTIONS.NEW_MESSAGE, { content, groupId: selectedGroup._id }, (result) => {
+      if (result?.error) {
+        toast.error(result.error);
+        setMessages(prev => prev.filter(message => message._id !== optimisticId));
+        setNewMessage(value => value || content);
+        return;
+      }
+      setMessages(prev => prev.map(message => message._id === optimisticId ? result.message : message));
+    });
   };
 
   const handleTyping = (e) => {

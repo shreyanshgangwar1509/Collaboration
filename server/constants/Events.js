@@ -38,6 +38,7 @@ export const ACTIONS = {
   JOIN_WHITEBOARD: "join_whiteboard_room",
   LEAVE_WHITEBOARD: "leave_whiteboard_room",
   CANVAS_DATA: "canvas-data",
+  CANVAS_STROKE: "canvas-stroke",
   WHITEBOARD_CLEAR: "whiteboard-clear",
   USERS_IN_WHITEBOARD: "users in whiteboard room",
 

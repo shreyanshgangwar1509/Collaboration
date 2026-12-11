@@ -1,7 +1,10 @@
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { ACTIONS } from "../constants/Events.js";
 import { io } from "../index.js";
+import Group from '../models/group.model.js';
+import Message from '../models/message.model.js';
 import { User } from '../models/user.model.js';
 import { logActivity } from './activity-logger.js';
 import { getJwtSecret } from './token.js';
@@ -117,21 +120,35 @@ const socketIo = (ioInstance) => {
       // ─────────────────────────────────────────
       // CHAT ROOM EVENTS
       // ─────────────────────────────────────────
-      socket.on(ACTIONS.JOIN_ROOM, safeHandler((groupId) => {
-        if (!groupId) return;
-        const roomName = getSocketRoomName("chat", groupId);
-        socket.join(roomName);
-        userSocketMap[socket.id] = { user, name: user.name, room: roomName };
+      socket.on(ACTIONS.JOIN_ROOM, async (groupId) => {
+        try {
+          if (!mongoose.isValidObjectId(groupId)) {
+            socket.emit(ACTIONS.ROOM_ERROR, { message: "This chat group does not exist." });
+            return;
+          }
+          const group = await Group.findById(groupId).select("members");
+          if (!group?.members.some(member => member.equals(user._id))) {
+            socket.emit(ACTIONS.ROOM_ERROR, { message: "You are not a member of this chat group." });
+            return;
+          }
 
-        const usersInRoom = getAllConnectedClients(roomName);
-        ioInstance.in(roomName).emit(ACTIONS.USERS_IN_ROOM, usersInRoom);
-        ioInstance.in(roomName).emit(ACTIONS.NOTIFICATION, {
-          type: "USER_JOINED",
-          message: `${user.name} has joined`,
-          user,
-        });
-        logActivity(user._id, 'CHAT', 'Joined Group Chat', groupId);
-      }));
+          const roomName = getSocketRoomName("chat", groupId);
+          socket.join(roomName);
+          userSocketMap[socket.id] = { user, name: user.name, room: roomName };
+
+          const usersInRoom = getAllConnectedClients(roomName);
+          ioInstance.in(roomName).emit(ACTIONS.USERS_IN_ROOM, usersInRoom);
+          ioInstance.in(roomName).emit(ACTIONS.NOTIFICATION, {
+            type: "USER_JOINED",
+            message: `${user.name} has joined`,
+            user,
+          });
+          logActivity(user._id, 'CHAT', 'Joined Group Chat', groupId);
+        } catch (err) {
+          console.error(`Socket room join error (${socket.id}):`, err.message);
+          socket.emit(ACTIONS.ROOM_ERROR, { message: "Could not join this chat group." });
+        }
+      });
 
       socket.on(ACTIONS.LEAVE_ROOM, safeHandler((groupId) => {
         if (!groupId) return;
@@ -143,12 +160,43 @@ const socketIo = (ioInstance) => {
         }
       }));
 
-      socket.on(ACTIONS.NEW_MESSAGE, safeHandler((message) => {
-        if (message?.groupId) {
-          const roomName = getSocketRoomName("chat", message.groupId);
-          if (socket.rooms.has(roomName)) ioInstance.in(roomName).emit(ACTIONS.MESSAGE_RECEIVED, message);
+      socket.on(ACTIONS.NEW_MESSAGE, async ({ content, groupId } = {}, acknowledge = () => {}) => {
+        try {
+          if (!mongoose.isValidObjectId(groupId) || typeof content !== "string" || !content.trim()) {
+            acknowledge({ error: "A valid group and message are required." });
+            return;
+          }
+          if (content.length > 5000) {
+            acknowledge({ error: "Message exceeds maximum length of 5000 characters." });
+            return;
+          }
+
+          const roomName = getSocketRoomName("chat", groupId);
+          if (!socket.rooms.has(roomName)) {
+            acknowledge({ error: "Join this group before sending a message." });
+            return;
+          }
+
+          const message = await Message.create({
+            sender: user._id,
+            content: content.trim(),
+            group: groupId,
+          });
+          const savedMessage = {
+            _id: message._id,
+            content: message.content,
+            sender: { _id: user._id, name: user.name, email: user.email, avatar: user.avatar },
+            group: groupId,
+            createdAt: message.createdAt,
+            updatedAt: message.updatedAt,
+          };
+          socket.to(roomName).emit(ACTIONS.MESSAGE_RECEIVED, savedMessage);
+          acknowledge({ message: savedMessage });
+        } catch (err) {
+          console.error(`Socket message error (${socket.id}):`, err.message);
+          acknowledge({ error: "Message could not be sent. Please try again." });
         }
-      }));
+      });
 
       socket.on(ACTIONS.TYPING, safeHandler(({ groupId, username }) => {
         if (groupId) {
@@ -247,6 +295,13 @@ const socketIo = (ioInstance) => {
         if (typeof data?.data !== "string" || !data.data.startsWith("data:image/")) return;
         whiteboardStates.set(roomName, data.data);
         socket.to(roomName).emit(ACTIONS.CANVAS_DATA, data);
+      }));
+
+      socket.on(ACTIONS.CANVAS_STROKE, safeHandler((stroke) => {
+        const roomName = userSocketMap[socket.id]?.room;
+        if (!roomName?.startsWith("whiteboard:") || !socket.rooms.has(roomName)) return;
+        if (!stroke?.from || !stroke?.to || typeof stroke.color !== "string" || !Number.isFinite(stroke.lineWidth)) return;
+        socket.to(roomName).emit(ACTIONS.CANVAS_STROKE, stroke);
       }));
 
       socket.on(ACTIONS.WHITEBOARD_CLEAR, safeHandler((roomid) => {

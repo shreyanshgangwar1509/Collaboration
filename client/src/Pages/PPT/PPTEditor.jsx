@@ -109,11 +109,11 @@ function PPTEditor() {
       <div className="flex flex-1 overflow-hidden">
         <div className="w-40 flex-shrink-0 border-r overflow-y-auto p-2 space-y-2" style={{ borderColor: "var(--border)", background: "var(--bg-secondary)" }}>
           {slides.map((slide, i) => (
-            <div key={slide.id} onClick={() => { setCurrentIndex(i); socketRef.current?.emit("ppt_current_slide", { roomid: roomId, slideIndex: i }); }} className="rounded-lg p-2 cursor-pointer transition-all border-2" style={{ background: SLIDE_THEMES.find(t => t.id === slide.theme)?.bg, borderColor: i === currentIndex ? "#7c3aed" : "transparent" }}>
+            <div key={slide.id} onClick={() => { setCurrentIndex(i); socketRef.current?.emit(ACTIONS.PPT_CURRENT_SLIDE, { roomid: roomId, slideIndex: i }); }} className="rounded-lg p-2 cursor-pointer transition-all border-2" style={{ background: SLIDE_THEMES.find(t => t.id === slide.theme)?.bg, borderColor: i === currentIndex ? "#7c3aed" : "transparent" }}>
               <p className="text-[8px] font-bold truncate text-white">{slide.title}</p>
             </div>
           ))}
-          <button onClick={() => { const s = createSlide(); setSlides([...slides, s]); socketRef.current?.emit("ppt_slide_add", { roomid: roomId, slide: s }); }} className="w-full py-2 rounded-lg text-xs flex items-center justify-center gap-1 bg-white/5 border border-dashed border-white/20 text-gray-400 font-bold"><FiPlus/> Add</button>
+          <button onClick={() => { const s = createSlide(); setSlides([...slides, s]); socketRef.current?.emit(ACTIONS.PPT_SLIDE_ADD, { roomid: roomId, slide: s }); }} className="w-full py-2 rounded-lg text-xs flex items-center justify-center gap-1 bg-white/5 border border-dashed border-white/20 text-gray-400 font-bold"><FiPlus/> Add</button>
         </div>
         <div className="flex-1 flex flex-col items-center justify-center p-6 relative overflow-hidden">
            <div className="w-full max-w-4xl aspect-video rounded-3xl overflow-hidden shadow-2xl flex flex-col p-12" style={{ background: currentTheme.bg, color: currentTheme.text }}>

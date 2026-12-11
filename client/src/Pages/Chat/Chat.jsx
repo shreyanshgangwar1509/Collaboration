@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import toast from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
 import io from "socket.io-client";
 import ChatArea from "../../components/chat/ChatArea";
@@ -26,6 +27,7 @@ const Chat = () => {
       localStorage.removeItem("token");
       navigate("/login");
     });
+    newSocket.on(ACTIONS.ROOM_ERROR, ({ message }) => toast.error(message));
 
     setSocket(newSocket);
     return () => newSocket.disconnect();

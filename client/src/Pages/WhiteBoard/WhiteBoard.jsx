@@ -37,6 +37,9 @@ function WhiteBoard({ socketRef, roomid, username }) {
   
   const isDrawing = useRef(false);
   const startPos = useRef({ x: 0, y: 0 });
+  const lastStrokePointRef = useRef(null);
+  const latestDrawPointRef = useRef(null);
+  const lastStrokeEmitTimeRef = useRef(0);
   const snapshot = useRef(null);
 
   useEffect(() => {
@@ -50,6 +53,18 @@ function WhiteBoard({ socketRef, roomid, username }) {
       }
       drawCanvasSnapshot(canvasRef.current, imageData);
     });
+    socket.on(ACTIONS.CANVAS_STROKE, ({ from, to, color: strokeColor, lineWidth: strokeWidth }) => {
+      if (!canvasRef.current || !from || !to) return;
+      const ctx = canvasRef.current.getContext("2d");
+      ctx.beginPath();
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = strokeWidth;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+    });
     socket.on(ACTIONS.WHITEBOARD_CLEAR, () => {
       if (canvasRef.current && ctxRef.current) {
         ctxRef.current.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
@@ -62,6 +77,7 @@ function WhiteBoard({ socketRef, roomid, username }) {
     return () => {
       socket.emit(ACTIONS.LEAVE_WHITEBOARD, roomid);
       socket.off(ACTIONS.CANVAS_DATA);
+      socket.off(ACTIONS.CANVAS_STROKE);
       socket.off(ACTIONS.WHITEBOARD_CLEAR);
       socket.off(ACTIONS.USERS_IN_WHITEBOARD);
       socket.off(ACTIONS.USER_LEFT);
@@ -93,6 +109,9 @@ function WhiteBoard({ socketRef, roomid, username }) {
     isDrawing.current = true;
     const pos = getPos(e);
     startPos.current = pos;
+    lastStrokePointRef.current = pos;
+    latestDrawPointRef.current = pos;
+    lastStrokeEmitTimeRef.current = 0;
     ctxRef.current.beginPath();
     ctxRef.current.moveTo(pos.x, pos.y);
     setHistory(prev => [...prev, canvasRef.current.toDataURL()]);
@@ -102,6 +121,7 @@ function WhiteBoard({ socketRef, roomid, username }) {
   const drawingAction = (e) => {
     if (!isDrawing.current) return;
     const pos = getPos(e);
+    latestDrawPointRef.current = pos;
     const ctx = ctxRef.current;
     
     if (tool !== "pen" && tool !== "eraser") {
@@ -114,6 +134,18 @@ function WhiteBoard({ socketRef, roomid, username }) {
     if (tool === "pen" || tool === "eraser") {
       ctx.lineTo(pos.x, pos.y);
       ctx.stroke();
+      const now = performance.now();
+      if (now - lastStrokeEmitTimeRef.current >= 33) {
+        socketRef.current?.emit(ACTIONS.CANVAS_STROKE, {
+          roomid,
+          from: lastStrokePointRef.current || startPos.current,
+          to: pos,
+          color: ctx.strokeStyle,
+          lineWidth: ctx.lineWidth,
+        });
+        lastStrokePointRef.current = pos;
+        lastStrokeEmitTimeRef.current = now;
+      }
     } else if (tool === "rect") {
       ctx.strokeRect(startPos.current.x, startPos.current.y, pos.x - startPos.current.x, pos.y - startPos.current.y);
     } else if (tool === "circle") {
@@ -133,6 +165,15 @@ function WhiteBoard({ socketRef, roomid, username }) {
     if (!isDrawing.current) return;
     isDrawing.current = false;
     ctxRef.current.closePath();
+    if ((tool === "pen" || tool === "eraser") && latestDrawPointRef.current !== lastStrokePointRef.current) {
+      socketRef.current?.emit(ACTIONS.CANVAS_STROKE, {
+        roomid,
+        from: lastStrokePointRef.current || startPos.current,
+        to: latestDrawPointRef.current,
+        color: tool === "eraser" ? "#0d0d1a" : color,
+        lineWidth: tool === "eraser" ? lineWidth * 5 : lineWidth,
+      });
+    }
     socketRef.current?.emit(ACTIONS.CANVAS_DATA, { roomid, data: canvasRef.current.toDataURL("image/png") });
   };
 

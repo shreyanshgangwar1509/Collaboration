@@ -19,6 +19,7 @@ import {
 } from "react-icons/fi";
 import { useNavigate } from "react-router-dom";
 import { io } from "socket.io-client";
+import { v4 as uuid } from "uuid";
 
 import JoinRoomTemplate from "../../components/JoinRoomTemplate";
 import { ACTIONS } from "../../constants/Events";
@@ -40,6 +41,7 @@ function PhotoEditor() {
   const fabricCanvas = useRef(null); 
   const socketRef = useRef(null);
   const isRemoteChange = useRef(false);
+  const syncStateRef = useRef(() => {});
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -71,6 +73,15 @@ function PhotoEditor() {
           isRemoteChange.current = false;
         });
     });
+    socketRef.current.on(ACTIONS.PHOTO_OBJECT_MODIFY, ({ obj }) => {
+      const canvas = fabricCanvas.current;
+      if (!canvas || !obj?.collabId) return;
+      const target = canvas.getObjects().find(object => object.collabId === obj.collabId);
+      if (!target) return;
+      target.set(obj);
+      target.setCoords();
+      canvas.requestRenderAll();
+    });
     setPhase("editor");
   };
 
@@ -89,18 +100,49 @@ function PhotoEditor() {
       if (isRemoteChange.current) return;
         socketRef.current?.emit(ACTIONS.PHOTO_CANVAS_STATE, {
             roomid: roomId,
-            state: JSON.stringify(canvas.toJSON()),
+            state: JSON.stringify(canvas.toJSON(["collabId"])),
         });
     };
+    syncStateRef.current = syncState;
 
-    canvas.on("object:modified", syncState);
-    canvas.on("object:added", (e) => { if (!e.target.isRemote) syncState(); });
+    let lastTransformUpdate = 0;
+    const syncObjectTransform = (event, force = false) => {
+      const object = event.target;
+      if (isRemoteChange.current || !object || object.isRemote || !object.collabId) return;
+      const now = performance.now();
+      if (!force && now - lastTransformUpdate < 40) return;
+      lastTransformUpdate = now;
+      socketRef.current?.emit(ACTIONS.PHOTO_OBJECT_MODIFY, {
+        roomid: roomId,
+        obj: object.toObject(["collabId"]),
+      });
+    };
+
+    const handleObjectAdded = (event) => {
+      if (isRemoteChange.current || event.target.isRemote) return;
+      event.target.collabId ||= uuid();
+      syncState();
+    };
+
+    const handleObjectModified = (event) => {
+      syncObjectTransform(event, true);
+      syncState();
+    };
+
+    canvas.on("object:modified", handleObjectModified);
+    canvas.on("object:moving", syncObjectTransform);
+    canvas.on("object:scaling", syncObjectTransform);
+    canvas.on("object:rotating", syncObjectTransform);
+    canvas.on("object:added", handleObjectAdded);
     canvas.on("object:removed", syncState);
     canvas.on("selection:created", (e) => setSelectedObject(e.selected[0]));
     canvas.on("selection:updated", (e) => setSelectedObject(e.selected[0]));
     canvas.on("selection:cleared", () => setSelectedObject(null));
 
-    return () => canvas.dispose();
+    return () => {
+      syncStateRef.current = () => {};
+      canvas.dispose();
+    };
   }, [phase, roomId]);
 
   useEffect(() => {
@@ -170,6 +212,7 @@ function PhotoEditor() {
       
       selectedObject.applyFilters();
       fabricCanvas.current.renderAll();
+      syncStateRef.current();
       toast.success(`Filter: ${filterType} applied`);
   };
 
@@ -178,6 +221,7 @@ function PhotoEditor() {
       if (action === 'front') fabricCanvas.current.bringToFront(selectedObject);
       if (action === 'back')  fabricCanvas.current.sendToBack(selectedObject);
       fabricCanvas.current.renderAll();
+      syncStateRef.current();
   };
 
   const handleSaveToProfile = async () => {
