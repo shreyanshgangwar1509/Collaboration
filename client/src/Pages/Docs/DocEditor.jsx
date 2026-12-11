@@ -47,6 +47,7 @@ function DocEditor() {
     const socket = io(ENDPOINT, { auth: { token }, reconnection: true });
     socketRef.current = socket;
     socket.on(ACTIONS.AUTH_ERROR, () => { navigate("/login"); });
+    socket.on(ACTIONS.ROOM_ERROR, ({ message }) => toast.error(message));
     return () => socket.disconnect();
   }, [navigate]);
 
@@ -63,7 +64,7 @@ function DocEditor() {
       const text = newContent.replace(/<[^>]+>/g, "").trim();
       setWordCount(text ? text.split(/\s+/).length : 0);
     });
-    socket.emit(ACTIONS.JOIN_DOC, roomId);
+    socket.emit(ACTIONS.JOIN_DOC, { roomId, name: username });
     setPhase("editor");
   };
 
@@ -110,6 +111,7 @@ function DocEditor() {
         subtitle="Real-time Document Editor"
         icon="📄"
         roomId={roomId}
+        roomType="docs"
         setRoomId={setRoomId}
         username={username}
         setUsername={setUsername}

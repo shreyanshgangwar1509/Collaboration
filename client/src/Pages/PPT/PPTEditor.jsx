@@ -40,13 +40,14 @@ function PPTEditor() {
     if (userinfo.name) setUsername(userinfo.name);
 
     socketRef.current = io(ENDPOINT, { auth: { token } });
+    socketRef.current.on(ACTIONS.ROOM_ERROR, ({ message }) => toast.error(message));
     return () => socketRef.current.disconnect();
   }, [navigate]);
 
   const joinRoom = () => {
     if (!roomId.trim() || !username.trim()) { toast.error("Room ID and username required"); return; }
     const socket = socketRef.current;
-    socket.emit(ACTIONS.JOIN_PPT, roomId);
+    socket.emit(ACTIONS.JOIN_PPT, { roomId, name: username });
     socket.on(ACTIONS.USERS_IN_PPT, setConnectedUsers);
     socket.on(ACTIONS.USER_LEFT, (id) => setConnectedUsers(prev => prev.filter(u => u.socketId !== id)));
     socket.on(ACTIONS.NOTIFICATION, (n) => toast.success(n.message));
@@ -76,6 +77,7 @@ function PPTEditor() {
         subtitle="Real-time Slide Designer"
         icon="📊"
         roomId={roomId}
+        roomType="ppt"
         setRoomId={setRoomId}
         username={username}
         setUsername={setUsername}

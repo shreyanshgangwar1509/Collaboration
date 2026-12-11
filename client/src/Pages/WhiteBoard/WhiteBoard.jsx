@@ -32,13 +32,14 @@ function WhiteBoard({ socketRef, roomid, username }) {
   useEffect(() => {
     const socket = socketRef.current;
     if (!socket) return;
-    socket.emit(ACTIONS.JOIN_WHITEBOARD, roomid);
-    socket.on(ACTIONS.CANVAS_DATA, (data) => {
-      if (!canvasRef.current) return;
+    socket.emit(ACTIONS.JOIN_WHITEBOARD, { roomId: roomid, name: username });
+    socket.on(ACTIONS.CANVAS_DATA, ({ data: imageData }) => {
+      if (!canvasRef.current || !imageData) return;
+      const canvas = canvasRef.current;
       const image = new Image();
-      const ctx = canvasRef.current.getContext("2d");
-      image.onload = () => ctx.drawImage(image, 0, 0);
-      image.src = data;
+      const ctx = canvas.getContext("2d");
+      image.onload = () => ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      image.src = imageData;
     });
     socket.on(ACTIONS.WHITEBOARD_CLEAR, () => {
       if (canvasRef.current && ctxRef.current) {

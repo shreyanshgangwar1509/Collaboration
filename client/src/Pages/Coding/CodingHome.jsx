@@ -46,6 +46,7 @@ function CodingHome() {
       subtitle="Universal Collaborative IDE"
       icon="🖊️"
       roomId={roomId}
+      roomType="code"
       setRoomId={setRoomId}
       username={username}
       setUsername={setUsername}

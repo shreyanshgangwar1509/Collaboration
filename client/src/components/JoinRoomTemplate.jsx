@@ -12,12 +12,35 @@ const JoinRoomTemplate = ({
   username, 
   setUsername, 
   onJoin, 
+  roomType,
   accentColor = "#7c3aed" 
 }) => {
+  const roomTypeLabels = {
+    code: "CodeLab",
+    docs: "Docs",
+    photo: "PhotoStudio",
+    ppt: "Presentation",
+    whiteboard: "Whiteboard",
+  };
+
   const generateRoomId = () => {
-    const id = uuid();
+    const id = `${roomType}-${uuid()}`;
     setRoomId(id);
     toast.success("Room ID generated! 🚀");
+  };
+
+  const handleJoin = () => {
+    const enteredRoomId = roomId.trim().toLowerCase();
+    const expectedPrefix = `${roomType}-`;
+    if (!enteredRoomId.startsWith(expectedPrefix)) {
+      const actualLabel = roomTypeLabels[enteredRoomId.split("-")[0]];
+      const expectedLabel = roomTypeLabels[roomType] || title;
+      toast.error(actualLabel
+        ? `This room ID belongs to ${actualLabel}, not ${expectedLabel}.`
+        : `Generate a room ID for ${expectedLabel} before joining.`);
+      return;
+    }
+    onJoin();
   };
 
   const copyRoomId = () => {
@@ -58,8 +81,8 @@ const JoinRoomTemplate = ({
               <input
                 type="text"
                 value={roomId}
-                onChange={(e) => setRoomId(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && onJoin()}
+                onChange={(e) => setRoomId(e.target.value.toLowerCase())}
+                onKeyDown={(e) => e.key === "Enter" && handleJoin()}
                 placeholder="Enter or generate ID"
                 className="input-dark flex-1"
               />
@@ -91,14 +114,14 @@ const JoinRoomTemplate = ({
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && onJoin()}
+              onKeyDown={(e) => e.key === "Enter" && handleJoin()}
               placeholder="How others see you"
               className="input-dark"
             />
           </div>
 
           <button 
-            onClick={onJoin} 
+            onClick={handleJoin}
             className="btn-primary w-full py-3.5 mt-2 flex items-center justify-center gap-2 group"
             style={{ 
                background: `linear-gradient(135deg, ${accentColor}, #4f46e5)`,

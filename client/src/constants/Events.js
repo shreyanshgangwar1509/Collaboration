@@ -8,6 +8,7 @@ export const ACTIONS = {
   USERS_IN_ROOM: "users in room",
   USER_LEFT: "user left",
   AUTH_ERROR: "auth_error",
+  ROOM_ERROR: "room_error",
   GLOBAL_PRESENCE: "global_presence",
   CONNECTION: "connection",
   CONNECT: "connect",

@@ -49,6 +49,7 @@ function PhotoEditor() {
     if (userinfo.name) setUsername(userinfo.name);
 
     socketRef.current = io(ENDPOINT, { auth: { token } });
+    socketRef.current.on(ACTIONS.ROOM_ERROR, ({ message }) => toast.error(message));
     return () => {
         socketRef.current?.disconnect();
         fabricCanvas.current?.dispose();
@@ -57,7 +58,7 @@ function PhotoEditor() {
 
   const joinRoom = () => {
     if (!roomId.trim() || !username.trim()) { toast.error("Room ID and username required"); return; }
-    socketRef.current.emit(ACTIONS.JOIN_PHOTO, roomId);
+    socketRef.current.emit(ACTIONS.JOIN_PHOTO, { roomId, name: username });
     socketRef.current.on(ACTIONS.USERS_IN_PHOTO, setConnectedUsers);
     
     socketRef.current.on(ACTIONS.PHOTO_CANVAS_STATE, ({ state }) => {
@@ -86,7 +87,7 @@ function PhotoEditor() {
 
     const syncState = () => {
       if (isRemoteChange.current) return;
-        socketRef.current?.emit("photo_canvas_state", {
+        socketRef.current?.emit(ACTIONS.PHOTO_CANVAS_STATE, {
             roomid: roomId,
             state: JSON.stringify(canvas.toJSON()),
         });
@@ -221,6 +222,7 @@ function PhotoEditor() {
         subtitle="Collaborative Design Space"
         icon="🖼️"
         roomId={roomId}
+        roomType="photo"
         setRoomId={setRoomId}
         username={username}
         setUsername={setUsername}

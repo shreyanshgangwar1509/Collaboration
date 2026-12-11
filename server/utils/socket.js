@@ -10,6 +10,36 @@ dotenv.config();
 
 const userSocketMap = {};
 const globalOnlineUsers = new Map(); // Store userId -> { userId, name, socketId }
+const roomTypeLabels = {
+  code: "CodeLab",
+  docs: "Docs",
+  photo: "PhotoStudio",
+  ppt: "Presentation",
+  whiteboard: "Whiteboard",
+};
+
+const getSocketRoomName = (roomType, roomId) => `${roomType}:${roomId}`;
+
+const getTypedRoomId = (socket, roomId, expectedType) => {
+  const normalizedRoomId = typeof roomId === "string" ? roomId.trim().toLowerCase() : "";
+  const expectedPrefix = `${expectedType}-`;
+  if (normalizedRoomId.startsWith(expectedPrefix) && normalizedRoomId.length > expectedPrefix.length) {
+    return normalizedRoomId;
+  }
+
+  const actualType = normalizedRoomId.split("-")[0];
+  const actualLabel = roomTypeLabels[actualType];
+  const expectedLabel = roomTypeLabels[expectedType];
+  socket.emit(ACTIONS.ROOM_ERROR, {
+    message: actualLabel
+      ? `This room ID belongs to ${actualLabel}, not ${expectedLabel}.`
+      : `Generate a room ID for ${expectedLabel} before joining.`,
+  });
+  return null;
+};
+
+const getDisplayName = (name, fallback) =>
+  typeof name === "string" && name.trim() ? name.trim().slice(0, 40) : fallback;
 
 const broadcastPresence = (ioInstance) => {
   try {
@@ -88,12 +118,13 @@ const socketIo = (ioInstance) => {
       // ─────────────────────────────────────────
       socket.on(ACTIONS.JOIN_ROOM, safeHandler((groupId) => {
         if (!groupId) return;
-        socket.join(groupId);
-        userSocketMap[socket.id] = { user, name: user.name, room: groupId };
+        const roomName = getSocketRoomName("chat", groupId);
+        socket.join(roomName);
+        userSocketMap[socket.id] = { user, name: user.name, room: roomName };
 
-        const usersInRoom = getAllConnectedClients(groupId);
-        ioInstance.in(groupId).emit(ACTIONS.USERS_IN_ROOM, usersInRoom);
-        ioInstance.in(groupId).emit(ACTIONS.NOTIFICATION, {
+        const usersInRoom = getAllConnectedClients(roomName);
+        ioInstance.in(roomName).emit(ACTIONS.USERS_IN_ROOM, usersInRoom);
+        ioInstance.in(roomName).emit(ACTIONS.NOTIFICATION, {
           type: "USER_JOINED",
           message: `${user.name} has joined`,
           user,
@@ -103,29 +134,33 @@ const socketIo = (ioInstance) => {
 
       socket.on(ACTIONS.LEAVE_ROOM, safeHandler((groupId) => {
         if (!groupId) return;
-        socket.leave(groupId);
+        const roomName = getSocketRoomName("chat", groupId);
+        socket.leave(roomName);
         if (userSocketMap[socket.id]) {
           delete userSocketMap[socket.id];
-          ioInstance.in(groupId).emit(ACTIONS.USER_LEFT, user?._id);
+          ioInstance.in(roomName).emit(ACTIONS.USER_LEFT, user?._id);
         }
       }));
 
       socket.on(ACTIONS.NEW_MESSAGE, safeHandler((message) => {
         if (message?.groupId) {
-          ioInstance.in(message.groupId).emit(ACTIONS.MESSAGE_RECEIVED, message);
+          const roomName = getSocketRoomName("chat", message.groupId);
+          if (socket.rooms.has(roomName)) ioInstance.in(roomName).emit(ACTIONS.MESSAGE_RECEIVED, message);
         }
       }));
 
       socket.on(ACTIONS.TYPING, safeHandler(({ groupId, username }) => {
         if (groupId) {
-          socket.to(groupId).emit(ACTIONS.USER_TYPING, { username: username || user.name });
+          const roomName = getSocketRoomName("chat", groupId);
+          if (socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.USER_TYPING, { username: username || user.name });
         }
       }));
 
       socket.on(ACTIONS.STOP_TYPING, safeHandler(({ groupId }) => {
         if (groupId) {
           const userInfo = userSocketMap[socket.id];
-          socket.to(groupId).emit(ACTIONS.USER_STOP_TYPING, { username: userInfo?.name || user.name });
+          const roomName = getSocketRoomName("chat", groupId);
+          if (socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.USER_STOP_TYPING, { username: userInfo?.name || user.name });
         }
       }));
 
@@ -133,11 +168,13 @@ const socketIo = (ioInstance) => {
       // CODE EDITOR EVENTS
       // ─────────────────────────────────────────
       socket.on(ACTIONS.JOIN, safeHandler(({ roomId, name }) => {
-        if (!roomId) return;
-        const displayName = name || user.name;
-        userSocketMap[socket.id] = { user, name: displayName, room: roomId };
-        socket.join(roomId);
-        const clients = getAllConnectedClients(roomId);
+        const typedRoomId = getTypedRoomId(socket, roomId, "code");
+        if (!typedRoomId) return;
+        const roomName = getSocketRoomName("code", typedRoomId);
+        const displayName = getDisplayName(name, user.name);
+        userSocketMap[socket.id] = { user, name: displayName, room: roomName };
+        socket.join(roomName);
+        const clients = getAllConnectedClients(roomName);
         clients.forEach(({ socketId }) => {
           ioInstance.to(socketId).emit(ACTIONS.JOINED, {
             clients,
@@ -147,187 +184,226 @@ const socketIo = (ioInstance) => {
         });
       }));
 
-      socket.on(ACTIONS.JOIN_EDITOR, safeHandler((roomid) => {
-        if (!roomid) return;
-        socket.join(roomid);
-        userSocketMap[socket.id] = { user, name: user.name, room: roomid };
-        const usersInRoom = getAllConnectedClients(roomid);
-        ioInstance.in(roomid).emit(ACTIONS.USERS_IN_EDITOR, usersInRoom);
-        ioInstance.in(roomid).emit(ACTIONS.NOTIFICATION, {
+      socket.on(ACTIONS.JOIN_EDITOR, safeHandler(({ roomId, name }) => {
+        const typedRoomId = getTypedRoomId(socket, roomId, "code");
+        if (!typedRoomId) return;
+        const roomName = getSocketRoomName("code", typedRoomId);
+        const displayName = getDisplayName(name, user.name);
+        socket.join(roomName);
+        userSocketMap[socket.id] = { user, name: displayName, room: roomName };
+        const usersInRoom = getAllConnectedClients(roomName);
+        ioInstance.in(roomName).emit(ACTIONS.USERS_IN_EDITOR, usersInRoom);
+        ioInstance.in(roomName).emit(ACTIONS.NOTIFICATION, {
           type: "USER_JOINED",
-          message: `${user.name} has joined the editor`,
+          message: `${displayName} has joined the editor`,
           user,
         });
-        logActivity(user._id, 'CODE', 'Joined Collaborative Editor', roomid);
+        logActivity(user._id, 'CODE', 'Joined Collaborative Editor', typedRoomId);
       }));
 
       socket.on(ACTIONS.EDITOR_CHANGE, safeHandler(({ roomid, code }) => {
-        if (roomid) {
-          socket.to(roomid).emit(ACTIONS.EDITOR_CHANGE, { roomid, newCode: code });
-        }
+        const typedRoomId = getTypedRoomId(socket, roomid, "code");
+        const roomName = typedRoomId && getSocketRoomName("code", typedRoomId);
+        if (roomName && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.EDITOR_CHANGE, { roomid: typedRoomId, newCode: code });
       }));
 
       socket.on(ACTIONS.LEAVE_EDITOR, safeHandler((roomid) => {
-        if (!roomid) return;
-        socket.leave(roomid);
-        if (userSocketMap[socket.id]) {
+        const typedRoomId = getTypedRoomId(socket, roomid, "code");
+        if (!typedRoomId) return;
+        const roomName = getSocketRoomName("code", typedRoomId);
+        socket.leave(roomName);
+        if (userSocketMap[socket.id]?.room === roomName) {
           delete userSocketMap[socket.id];
-          ioInstance.in(roomid).emit(ACTIONS.USER_LEFT, user?._id);
+          ioInstance.in(roomName).emit(ACTIONS.USER_LEFT, user?._id);
         }
       }));
 
       // ─────────────────────────────────────────
       // WHITEBOARD EVENTS
       // ─────────────────────────────────────────
-      socket.on(ACTIONS.JOIN_WHITEBOARD, safeHandler((roomid) => {
-        if (!roomid) return;
-        socket.join(roomid);
-        userSocketMap[socket.id] = { user, name: user.name, room: roomid };
-        const usersInRoom = getAllConnectedClients(roomid);
-        ioInstance.in(roomid).emit(ACTIONS.USERS_IN_WHITEBOARD, usersInRoom);
-        ioInstance.in(roomid).emit(ACTIONS.NOTIFICATION, {
+      socket.on(ACTIONS.JOIN_WHITEBOARD, safeHandler(({ roomId, name }) => {
+        const typedRoomId = getTypedRoomId(socket, roomId, "whiteboard");
+        if (!typedRoomId) return;
+        const roomName = getSocketRoomName("whiteboard", typedRoomId);
+        const displayName = getDisplayName(name, user.name);
+        socket.join(roomName);
+        userSocketMap[socket.id] = { user, name: displayName, room: roomName };
+        const usersInRoom = getAllConnectedClients(roomName);
+        ioInstance.in(roomName).emit(ACTIONS.USERS_IN_WHITEBOARD, usersInRoom);
+        ioInstance.in(roomName).emit(ACTIONS.NOTIFICATION, {
           type: "USER_JOINED",
-          message: `${user.name} joined Whiteboard`,
+          message: `${displayName} joined Whiteboard`,
           user,
         });
-        logActivity(user._id, 'WHITEBOARD', 'Joined Whiteboard Session', roomid);
+        logActivity(user._id, 'WHITEBOARD', 'Joined Whiteboard Session', typedRoomId);
       }));
 
       socket.on(ACTIONS.CANVAS_DATA, safeHandler((data) => {
-        const userData = userSocketMap[socket.id];
-        if (userData?.room) {
-          socket.to(userData.room).emit(ACTIONS.CANVAS_DATA, data);
-        }
+        const roomName = userSocketMap[socket.id]?.room;
+        if (roomName?.startsWith("whiteboard:") && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.CANVAS_DATA, data);
       }));
 
       socket.on(ACTIONS.WHITEBOARD_CLEAR, safeHandler((roomid) => {
-        if (roomid) {
-          socket.to(roomid).emit(ACTIONS.WHITEBOARD_CLEAR);
-        }
+        const typedRoomId = getTypedRoomId(socket, roomid, "whiteboard");
+        const roomName = typedRoomId && getSocketRoomName("whiteboard", typedRoomId);
+        if (roomName && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.WHITEBOARD_CLEAR);
       }));
 
       socket.on(ACTIONS.LEAVE_WHITEBOARD, safeHandler((roomid) => {
-        if (!roomid) return;
-        socket.leave(roomid);
-        if (userSocketMap[socket.id]) {
+        const typedRoomId = getTypedRoomId(socket, roomid, "whiteboard");
+        if (!typedRoomId) return;
+        const roomName = getSocketRoomName("whiteboard", typedRoomId);
+        socket.leave(roomName);
+        if (userSocketMap[socket.id]?.room === roomName) {
           delete userSocketMap[socket.id];
-          ioInstance.in(roomid).emit(ACTIONS.USER_LEFT, user?._id);
+          ioInstance.in(roomName).emit(ACTIONS.USER_LEFT, user?._id);
         }
       }));
 
       // ─────────────────────────────────────────
       // DOCS EVENTS
       // ─────────────────────────────────────────
-      socket.on(ACTIONS.JOIN_DOC, safeHandler((roomid) => {
-        if (!roomid) return;
-        socket.join(roomid);
-        userSocketMap[socket.id] = { user, name: user.name, room: roomid };
-        const usersInRoom = getAllConnectedClients(roomid);
-        ioInstance.in(roomid).emit(ACTIONS.USERS_IN_DOC, usersInRoom);
-        ioInstance.in(roomid).emit(ACTIONS.NOTIFICATION, {
+      socket.on(ACTIONS.JOIN_DOC, safeHandler(({ roomId, name }) => {
+        const typedRoomId = getTypedRoomId(socket, roomId, "docs");
+        if (!typedRoomId) return;
+        const roomName = getSocketRoomName("docs", typedRoomId);
+        const displayName = getDisplayName(name, user.name);
+        socket.join(roomName);
+        userSocketMap[socket.id] = { user, name: displayName, room: roomName };
+        const usersInRoom = getAllConnectedClients(roomName);
+        ioInstance.in(roomName).emit(ACTIONS.USERS_IN_DOC, usersInRoom);
+        ioInstance.in(roomName).emit(ACTIONS.NOTIFICATION, {
           type: "USER_JOINED",
-          message: `${user.name} has joined Docs`,
+          message: `${displayName} has joined Docs`,
           user,
         });
-        logActivity(user._id, 'DOCS', 'Joined Docs Studio', roomid);
+        logActivity(user._id, 'DOCS', 'Joined Docs Studio', typedRoomId);
       }));
 
       socket.on(ACTIONS.DOC_CHANGE, safeHandler(({ roomid, content }) => {
-        if (roomid) {
-          socket.to(roomid).emit(ACTIONS.DOC_CHANGE, { roomid, content });
-        }
+        const typedRoomId = getTypedRoomId(socket, roomid, "docs");
+        const roomName = typedRoomId && getSocketRoomName("docs", typedRoomId);
+        if (roomName && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.DOC_CHANGE, { roomid: typedRoomId, content });
       }));
 
       socket.on(ACTIONS.LEAVE_DOC, safeHandler((roomid) => {
-        if (!roomid) return;
-        socket.leave(roomid);
-        if (userSocketMap[socket.id]) {
+        const typedRoomId = getTypedRoomId(socket, roomid, "docs");
+        if (!typedRoomId) return;
+        const roomName = getSocketRoomName("docs", typedRoomId);
+        socket.leave(roomName);
+        if (userSocketMap[socket.id]?.room === roomName) {
           delete userSocketMap[socket.id];
-          ioInstance.in(roomid).emit(ACTIONS.USER_LEFT, user?._id);
+          ioInstance.in(roomName).emit(ACTIONS.USER_LEFT, user?._id);
         }
       }));
 
       // ─────────────────────────────────────────
       // PPT EVENTS
       // ─────────────────────────────────────────
-      socket.on(ACTIONS.JOIN_PPT, safeHandler((roomid) => {
-        if (!roomid) return;
-        socket.join(roomid);
-        userSocketMap[socket.id] = { user, name: user.name, room: roomid };
-        const usersInRoom = getAllConnectedClients(roomid);
-        ioInstance.in(roomid).emit(ACTIONS.USERS_IN_PPT, usersInRoom);
-        ioInstance.in(roomid).emit(ACTIONS.NOTIFICATION, {
+      socket.on(ACTIONS.JOIN_PPT, safeHandler(({ roomId, name }) => {
+        const typedRoomId = getTypedRoomId(socket, roomId, "ppt");
+        if (!typedRoomId) return;
+        const roomName = getSocketRoomName("ppt", typedRoomId);
+        const displayName = getDisplayName(name, user.name);
+        socket.join(roomName);
+        userSocketMap[socket.id] = { user, name: displayName, room: roomName };
+        const usersInRoom = getAllConnectedClients(roomName);
+        ioInstance.in(roomName).emit(ACTIONS.USERS_IN_PPT, usersInRoom);
+        ioInstance.in(roomName).emit(ACTIONS.NOTIFICATION, {
           type: "USER_JOINED",
-          message: `${user.name} joined PPT Studio`,
+          message: `${displayName} joined PPT Studio`,
           user,
         });
-        logActivity(user._id, 'PPT', 'Joined PPT Studio', roomid);
+        logActivity(user._id, 'PPT', 'Joined PPT Studio', typedRoomId);
       }));
 
       socket.on(ACTIONS.PPT_SLIDE_ADD, safeHandler(({ roomid, slide }) => {
-        if (roomid) socket.to(roomid).emit(ACTIONS.PPT_SLIDE_ADD, { slide });
+        const typedRoomId = getTypedRoomId(socket, roomid, "ppt");
+        const roomName = typedRoomId && getSocketRoomName("ppt", typedRoomId);
+        if (roomName && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.PPT_SLIDE_ADD, { slide });
       }));
 
       socket.on(ACTIONS.PPT_SLIDE_UPDATE, safeHandler(({ roomid, slide }) => {
-        if (roomid) socket.to(roomid).emit(ACTIONS.PPT_SLIDE_UPDATE, { slide });
+        const typedRoomId = getTypedRoomId(socket, roomid, "ppt");
+        const roomName = typedRoomId && getSocketRoomName("ppt", typedRoomId);
+        if (roomName && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.PPT_SLIDE_UPDATE, { slide });
       }));
 
       socket.on(ACTIONS.PPT_SLIDE_DELETE, safeHandler(({ roomid, slideId }) => {
-        if (roomid) socket.to(roomid).emit(ACTIONS.PPT_SLIDE_DELETE, { slideId });
+        const typedRoomId = getTypedRoomId(socket, roomid, "ppt");
+        const roomName = typedRoomId && getSocketRoomName("ppt", typedRoomId);
+        if (roomName && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.PPT_SLIDE_DELETE, { slideId });
       }));
 
       socket.on(ACTIONS.PPT_CURRENT_SLIDE, safeHandler(({ roomid, slideIndex }) => {
-        if (roomid) socket.to(roomid).emit(ACTIONS.PPT_CURRENT_SLIDE, { slideIndex });
+        const typedRoomId = getTypedRoomId(socket, roomid, "ppt");
+        const roomName = typedRoomId && getSocketRoomName("ppt", typedRoomId);
+        if (roomName && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.PPT_CURRENT_SLIDE, { slideIndex });
       }));
 
       socket.on(ACTIONS.LEAVE_PPT, safeHandler((roomid) => {
-        if (!roomid) return;
-        socket.leave(roomid);
-        if (userSocketMap[socket.id]) {
+        const typedRoomId = getTypedRoomId(socket, roomid, "ppt");
+        if (!typedRoomId) return;
+        const roomName = getSocketRoomName("ppt", typedRoomId);
+        socket.leave(roomName);
+        if (userSocketMap[socket.id]?.room === roomName) {
           delete userSocketMap[socket.id];
-          ioInstance.in(roomid).emit(ACTIONS.USER_LEFT, user?._id);
+          ioInstance.in(roomName).emit(ACTIONS.USER_LEFT, user?._id);
         }
       }));
 
       // ─────────────────────────────────────────
       // PHOTO STUDIO EVENTS
       // ─────────────────────────────────────────
-      socket.on(ACTIONS.JOIN_PHOTO, safeHandler((roomid) => {
-        if (!roomid) return;
-        socket.join(roomid);
-        userSocketMap[socket.id] = { user, name: user.name, room: roomid };
-        const usersInRoom = getAllConnectedClients(roomid);
-        ioInstance.in(roomid).emit(ACTIONS.USERS_IN_PHOTO, usersInRoom);
-        ioInstance.in(roomid).emit(ACTIONS.NOTIFICATION, {
+      socket.on(ACTIONS.JOIN_PHOTO, safeHandler(({ roomId, name }) => {
+        const typedRoomId = getTypedRoomId(socket, roomId, "photo");
+        if (!typedRoomId) return;
+        const roomName = getSocketRoomName("photo", typedRoomId);
+        const displayName = getDisplayName(name, user.name);
+        socket.join(roomName);
+        userSocketMap[socket.id] = { user, name: displayName, room: roomName };
+        const usersInRoom = getAllConnectedClients(roomName);
+        ioInstance.in(roomName).emit(ACTIONS.USERS_IN_PHOTO, usersInRoom);
+        ioInstance.in(roomName).emit(ACTIONS.NOTIFICATION, {
           type: "USER_JOINED",
-          message: `${user.name} joined Photo Studio`,
+          message: `${displayName} joined Photo Studio`,
           user,
         });
-        logActivity(user._id, 'PHOTO', 'Joined Photo Studio', roomid);
+        logActivity(user._id, 'PHOTO', 'Joined Photo Studio', typedRoomId);
       }));
 
       socket.on(ACTIONS.PHOTO_OBJECT_ADD, safeHandler(({ roomid, obj }) => {
-        if (roomid) socket.to(roomid).emit(ACTIONS.PHOTO_OBJECT_ADD, { obj });
+        const typedRoomId = getTypedRoomId(socket, roomid, "photo");
+        const roomName = typedRoomId && getSocketRoomName("photo", typedRoomId);
+        if (roomName && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.PHOTO_OBJECT_ADD, { obj });
       }));
 
       socket.on(ACTIONS.PHOTO_OBJECT_MODIFY, safeHandler(({ roomid, obj }) => {
-        if (roomid) socket.to(roomid).emit(ACTIONS.PHOTO_OBJECT_MODIFY, { obj });
+        const typedRoomId = getTypedRoomId(socket, roomid, "photo");
+        const roomName = typedRoomId && getSocketRoomName("photo", typedRoomId);
+        if (roomName && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.PHOTO_OBJECT_MODIFY, { obj });
       }));
 
       socket.on(ACTIONS.PHOTO_OBJECT_DELETE, safeHandler(({ roomid, objId }) => {
-        if (roomid) socket.to(roomid).emit(ACTIONS.PHOTO_OBJECT_DELETE, { objId });
+        const typedRoomId = getTypedRoomId(socket, roomid, "photo");
+        const roomName = typedRoomId && getSocketRoomName("photo", typedRoomId);
+        if (roomName && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.PHOTO_OBJECT_DELETE, { objId });
       }));
 
       socket.on(ACTIONS.PHOTO_CANVAS_STATE, safeHandler(({ roomid, state }) => {
-        if (roomid) socket.to(roomid).emit(ACTIONS.PHOTO_CANVAS_STATE, { state });
+        const typedRoomId = getTypedRoomId(socket, roomid, "photo");
+        const roomName = typedRoomId && getSocketRoomName("photo", typedRoomId);
+        if (roomName && socket.rooms.has(roomName)) socket.to(roomName).emit(ACTIONS.PHOTO_CANVAS_STATE, { state });
       }));
 
       socket.on(ACTIONS.LEAVE_PHOTO, safeHandler((roomid) => {
-        if (!roomid) return;
-        socket.leave(roomid);
-        if (userSocketMap[socket.id]) {
+        const typedRoomId = getTypedRoomId(socket, roomid, "photo");
+        if (!typedRoomId) return;
+        const roomName = getSocketRoomName("photo", typedRoomId);
+        socket.leave(roomName);
+        if (userSocketMap[socket.id]?.room === roomName) {
           delete userSocketMap[socket.id];
-          ioInstance.in(roomid).emit(ACTIONS.USER_LEFT, user?._id);
+          ioInstance.in(roomName).emit(ACTIONS.USER_LEFT, user?._id);
         }
       }));
 

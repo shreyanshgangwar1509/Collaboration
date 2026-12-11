@@ -30,7 +30,9 @@ function CodingEditor({ username, socketRef, roomid, seteditor }) {
     if (!socketRef?.current || !roomid) return;
     const socket = socketRef.current;
 
-    socket.emit(ACTIONS.JOIN_EDITOR, roomid);
+    const handleRoomError = ({ message }) => toast.error(message);
+    socket.on(ACTIONS.ROOM_ERROR, handleRoomError);
+    socket.emit(ACTIONS.JOIN_EDITOR, { roomId: roomid, name: username });
 
     socket.on(ACTIONS.USERS_IN_EDITOR, setConnectedUsers);
     socket.on(ACTIONS.USER_LEFT, (userId) => {
@@ -42,6 +44,7 @@ function CodingEditor({ username, socketRef, roomid, seteditor }) {
 
     return () => {
       socket.emit(ACTIONS.LEAVE_EDITOR, roomid);
+      socket.off(ACTIONS.ROOM_ERROR, handleRoomError);
       socket.off(ACTIONS.USERS_IN_EDITOR);
       socket.off(ACTIONS.USER_LEFT);
       socket.off(ACTIONS.NOTIFICATION);

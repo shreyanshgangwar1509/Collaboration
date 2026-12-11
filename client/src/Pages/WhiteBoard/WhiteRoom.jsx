@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { io } from "socket.io-client";
 import WhiteBoard from "./WhiteBoard";
 import JoinRoomTemplate from "../../components/JoinRoomTemplate";
+import { ACTIONS } from "../../constants/Events";
 
 const ENDPOINT = import.meta.env.VITE_SERVER;
 
@@ -21,6 +22,7 @@ function WhiteHome() {
     if (userinfo.name) setUsername(userinfo.name);
 
     socketRef.current = io(ENDPOINT, { auth: { token } });
+    socketRef.current.on(ACTIONS.ROOM_ERROR, ({ message }) => toast.error(message));
     return () => { if (socketRef.current) socketRef.current.disconnect(); };
   }, [navigate]);
 
@@ -40,6 +42,7 @@ function WhiteHome() {
       subtitle="Visual Collaboration Studio"
       icon="🎨"
       roomId={roomId}
+      roomType="whiteboard"
       setRoomId={setRoomId}
       username={username}
       setUsername={setUsername}
